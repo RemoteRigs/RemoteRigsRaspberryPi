@@ -86,6 +86,14 @@ export default class CaptureSource extends EventEmitter {
     private readonly RESTART_DELAY_MS = 2000;
     private readonly MAX_RESTART_DELAY_MS = 30000;
 
+    // ffmpeg can keep running without producing frames (a camera that sends garbage, or hangs)
+    private readonly FIRST_FRAME_TIMEOUT_MS = 8000;
+    private readonly STALL_TIMEOUT_MS = 5000;
+
+    // ffmpeg can repeat the same warning for every frame: only the first ones go to the log
+    private readonly MAX_STDERR_LOGS = 10;
+    private lastVideoFrameAt: number = 0;
+
     constructor(private settings: CaptureSettings, private log: LogFunction) {
         super();
         this.setMaxListeners(100);
@@ -270,7 +278,7 @@ export default class CaptureSource extends EventEmitter {
 
         const args = this.BuildVideoArgs();
         const startedAt = Date.now();
-        let lastStderr = "";
+        let stderrCount = 0;
 
         this.log("starting video: ffmpeg " + args.join(" "));
 
@@ -283,24 +291,51 @@ export default class CaptureSource extends EventEmitter {
         proc.stdout!.on("data", (chunk: Buffer) => this.OnVideoData(chunk));
 
         proc.stderr!.on("data", (data: Buffer) => {
-            lastStderr = data.toString().trim();
-            this.log("ffmpeg video: " + lastStderr);
+            stderrCount++;
+
+            if (stderrCount <= this.MAX_STDERR_LOGS) {
+                this.log("ffmpeg video: " + data.toString().trim());
+            }
+            else if (stderrCount == this.MAX_STDERR_LOGS + 1) {
+                this.log("ffmpeg video: (more messages, not logged)");
+            }
         });
 
         proc.on("error", (err) => {
             this.log("ffmpeg video error: " + err.message);
         });
 
+        const watchdog = setInterval(() => {
+            if (this.videoProcess !== proc) {
+                clearInterval(watchdog);
+                return;
+            }
+
+            const now = Date.now();
+
+            if (this.framesEmitted == 0 && now - startedAt > this.FIRST_FRAME_TIMEOUT_MS) {
+                this.log(`no video frame after ${this.FIRST_FRAME_TIMEOUT_MS} ms (${stderrCount} ffmpeg messages), stopping ffmpeg`);
+                clearInterval(watchdog);
+                proc.kill("SIGKILL");
+            }
+            else if (this.framesEmitted > 0 && now - this.lastVideoFrameAt > this.STALL_TIMEOUT_MS) {
+                this.log(`video stalled for ${this.STALL_TIMEOUT_MS} ms after ${this.framesEmitted} frames, stopping ffmpeg`);
+                clearInterval(watchdog);
+                proc.kill("SIGKILL");
+            }
+        }, 1000);
+
         proc.on("exit", (code, signal) => {
             if (this.videoProcess !== proc) {
                 return;
             }
 
+            clearInterval(watchdog);
             this.videoProcess = null;
             this.log(`ffmpeg video exited (code ${code}, signal ${signal}) after ${this.framesEmitted} frames`);
 
-            // the camera does not do mjpeg: try again with its default format
-            if (this.settings.inputFormat == "" && !this.useDefaultInputFormat && this.framesEmitted == 0 && Date.now() - startedAt < 10000) {
+            // the camera does not do mjpeg (or sends something else as mjpeg): try again with its default format
+            if (this.settings.inputFormat == "" && !this.useDefaultInputFormat && this.framesEmitted == 0 && Date.now() - startedAt < this.FIRST_FRAME_TIMEOUT_MS + 5000) {
                 this.log("no frames with input format mjpeg, falling back to the camera default format");
                 this.useDefaultInputFormat = true;
             }
@@ -398,6 +433,7 @@ export default class CaptureSource extends EventEmitter {
         };
 
         this.framesEmitted++;
+        this.lastVideoFrameAt = Date.now();
 
         if (this.framesEmitted == 1) {
             this.log(`first frame from ${this.resolvedVideoDevice ?? this.settings.devicePath} (${frame.data.length} bytes, keyframe: ${frame.keyframe})`);
