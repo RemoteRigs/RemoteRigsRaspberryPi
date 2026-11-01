@@ -1,4 +1,5 @@
 ﻿import { ChildProcess, spawn, spawnSync } from 'child_process';
+import fs from 'fs';
 import { EventEmitter } from 'events';
 import dgram from 'dgram';
 import { performance } from 'perf_hooks';
@@ -74,10 +75,16 @@ export default class CaptureSource extends EventEmitter {
     // audio timestamps: ffmpeg RTP timestamp + offset = wall clock in 48 kHz
     private audioTimestampOffset: number | null = null;
     private resolvedAudioDevice: string | null = null;
+    private resolvedVideoDevice: string | null = null;
+
+    // restart delay grows while a process keeps failing (camera unplugged), back to the minimum after a success
+    private videoFailures: number = 0;
+    private audioFailures: number = 0;
 
     // keep the camera open a bit after the last viewer left, a reconnect (page reload) is then instant
     private readonly STOP_DELAY_MS = 15000;
     private readonly RESTART_DELAY_MS = 2000;
+    private readonly MAX_RESTART_DELAY_MS = 30000;
 
     constructor(private settings: CaptureSettings, private log: LogFunction) {
         super();
@@ -164,12 +171,13 @@ export default class CaptureSource extends EventEmitter {
         this.audioTimestampOffset = null;
     }
 
-    private ScheduleRestart(what: string, start: () => void): void {
+    private ScheduleRestart(what: string, failures: number, start: () => void): void {
         if (!this.running) {
             return;
         }
 
-        this.log(`${what} stopped, restarting in ${this.RESTART_DELAY_MS} ms`);
+        const delay = Math.min(this.MAX_RESTART_DELAY_MS, this.RESTART_DELAY_MS * Math.pow(2, Math.max(0, failures - 1)));
+        this.log(`${what} stopped, restarting in ${delay} ms`);
 
         const timer = setTimeout(() => {
             this.restartTimers.delete(timer);
@@ -177,7 +185,7 @@ export default class CaptureSource extends EventEmitter {
             if (this.running) {
                 start();
             }
-        }, this.RESTART_DELAY_MS);
+        }, delay);
 
         this.restartTimers.add(timer);
     }
@@ -214,7 +222,7 @@ export default class CaptureSource extends EventEmitter {
                 args.push("-framerate", String(s.fps));
             }
 
-            args.push("-i", s.devicePath);
+            args.push("-i", this.resolvedVideoDevice ?? s.devicePath);
         }
 
         args.push("-an");
@@ -255,6 +263,11 @@ export default class CaptureSource extends EventEmitter {
     }
 
     private StartVideo(): void {
+        if (!this.settings.devicePath.startsWith("lavfi:") && (this.resolvedVideoDevice == null || this.videoFailures > 0)) {
+            // (again) after a failure: a USB camera that was unplugged can come back under another /dev/videoN
+            this.resolvedVideoDevice = this.ResolveVideoDevice(this.settings.devicePath);
+        }
+
         const args = this.BuildVideoArgs();
         const startedAt = Date.now();
         let lastStderr = "";
@@ -292,7 +305,8 @@ export default class CaptureSource extends EventEmitter {
                 this.useDefaultInputFormat = true;
             }
 
-            this.ScheduleRestart("video", () => this.StartVideo());
+            this.videoFailures = this.framesEmitted > 0 ? 1 : this.videoFailures + 1;
+            this.ScheduleRestart("video", this.videoFailures, () => this.StartVideo());
         });
     }
 
@@ -384,19 +398,139 @@ export default class CaptureSource extends EventEmitter {
         };
 
         this.framesEmitted++;
+
+        if (this.framesEmitted == 1) {
+            this.log(`first frame from ${this.resolvedVideoDevice ?? this.settings.devicePath} (${frame.data.length} bytes, keyframe: ${frame.keyframe})`);
+            this.videoFailures = 0;
+        }
+
         this.emit("video", frame);
+    }
+
+    // the video capture devices in the same order as webrtc-streamer (libwebrtc) numbers them:
+    // /dev/video0..63 that have the VIDEO_CAPTURE capability (so no metadata nodes, no codec devices)
+    private ListVideoCaptureDevices(): { device: string, name: string, driver: string }[] {
+        const devices: { device: string, name: string, driver: string }[] = [];
+
+        for (let n = 0; n < 64; n++) {
+            const device = `/dev/video${n}`;
+
+            if (!fs.existsSync(device)) {
+                continue;
+            }
+
+            const result = spawnSync("v4l2-ctl", ["-d", device, "--info"], { encoding: "utf8", timeout: 2000 });
+
+            if (result.error != null) {
+                // no v4l2-ctl (package v4l-utils): use the name from sysfs, skip the Pi's own codec / ISP devices
+                const name = this.ReadSysfs(`/sys/class/video4linux/video${n}/name`);
+                const index = this.ReadSysfs(`/sys/class/video4linux/video${n}/index`);
+
+                if (index == "0" && !/^(bcm2835|rpi-|pispbe|rp1-)/.test(name)) {
+                    devices.push({ device, name, driver: "?" });
+                }
+                continue;
+            }
+
+            const output = result.stdout ?? "";
+            const deviceCaps = /Device Caps\s*:\s*0x([0-9a-fA-F]+)/.exec(output);
+            const capabilities = /Capabilities\s*:\s*0x([0-9a-fA-F]+)/.exec(output);
+            const caps = parseInt((deviceCaps ?? capabilities)?.[1] ?? "0", 16);
+
+            // V4L2_CAP_VIDEO_CAPTURE = 0x00000001
+            if ((caps & 0x1) != 0) {
+                devices.push({
+                    device,
+                    name: /Card type\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? "",
+                    driver: /Driver name\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? "",
+                });
+            }
+        }
+
+        return devices;
+    }
+
+    private ReadSysfs(path: string): string {
+        try {
+            return fs.readFileSync(path, "utf8").trim();
+        }
+        catch {
+            return "";
+        }
+    }
+
+    private ResolveVideoDevice(devicePath: string): string {
+        const path = devicePath.trim();
+
+        // a real device path: /dev/video0, /dev/v4l/by-id/usb-...-video-index0
+        if (path.startsWith("/dev/")) {
+            return path;
+        }
+
+        const devices = this.ListVideoCaptureDevices();
+        this.log("video capture devices: " + (devices.length == 0 ? "none" : devices.map((d, i) => `[${i}] ${d.device} '${d.name}' (${d.driver})`).join(" | ")));
+
+        // webrtc-streamer style: videocap://N = the N-th capture device
+        const capMatch = /^videocap:\/\/(\d+)$/.exec(path);
+        if (capMatch) {
+            const index = parseInt(capMatch[1]);
+
+            // a Pi internal device (ISP / codec) is never the camera that was meant: then take the USB webcam
+            const isPiInternal = (d: { name: string, driver: string }) => /^(bcm2835|rpi-|pispbe|rp1-)/.test(d.driver) || /^(bcm2835|rpi-|pispbe|rp1-)/.test(d.name);
+
+            if (index < devices.length && !isPiInternal(devices[index])) {
+                this.log(`video device '${devicePath}' -> ${devices[index].device} '${devices[index].name}'`);
+                return devices[index].device;
+            }
+
+            // fewer devices than webrtc-streamer saw: the USB webcam (uvcvideo) is the best guess
+            const uvc = devices.find(d => d.driver == "uvcvideo") ?? devices.find(d => !isPiInternal(d));
+            if (uvc != null) {
+                this.log(`video device '${devicePath}': capture device ${index} is not a camera, using ${uvc.device} '${uvc.name}'`);
+                return uvc.device;
+            }
+
+            return "/dev/video0";
+        }
+
+        // a (part of a) camera name, e.g. "C920"
+        const match = devices.find(d => d.name.toLowerCase().includes(path.toLowerCase()));
+        if (match) {
+            this.log(`video device '${devicePath}' -> ${match.device} '${match.name}'`);
+            return match.device;
+        }
+
+        this.log(`video device '${devicePath}' not found, using it as it is`);
+        return path;
     }
 
     // ---------------------------------------------------------------- audio
 
-    private ResolveAudioDevice(audioPath: string): string {
-        let path = audioPath.trim();
+    // capture devices from 'arecord -l', in that order:
+    // card 1: C920 [HD Pro Webcam C920], device 0: USB Audio [USB Audio]
+    private ListAudioCaptureDevices(): { device: string, description: string }[] {
+        const devices: { device: string, description: string }[] = [];
 
-        // webrtc-streamer style: audiocap://1
-        const capMatch = /^audiocap:\/\/(\d+)$/.exec(path);
-        if (capMatch) {
-            path = capMatch[1];
+        try {
+            const result = spawnSync("arecord", ["-l"], { encoding: "utf8", timeout: 5000 });
+
+            for (const line of (result.stdout ?? "").split("\n")) {
+                const m = /^card (\d+): (\S+) \[([^\]]*)\], device (\d+)/.exec(line);
+
+                if (m) {
+                    devices.push({ device: `plughw:CARD=${m[2]},DEV=${m[4]}`, description: line.trim() });
+                }
+            }
         }
+        catch (err) {
+            this.log("arecord -l failed: " + err);
+        }
+
+        return devices;
+    }
+
+    private ResolveAudioDevice(audioPath: string): string {
+        const path = audioPath.trim();
 
         // ALSA device names (and the lavfi test source) can be used as they are
         if (/^(lavfi|hw|plughw|default|sysdefault|dsnoop|front):?/.test(path)) {
@@ -408,22 +542,26 @@ export default class CaptureSource extends EventEmitter {
             return `plughw:${path},0`;
         }
 
-        // a (part of a) card name, e.g. "C920" or "USB Camera"
-        try {
-            const result = spawnSync("arecord", ["-l"], { encoding: "utf8" });
-            const lines = (result.stdout ?? "").split("\n");
+        const devices = this.ListAudioCaptureDevices();
+        this.log("audio capture devices: " + (devices.length == 0 ? "none" : devices.map((d, i) => `[${i}] ${d.description}`).join(" | ")));
 
-            for (const line of lines) {
-                // card 1: C920 [HD Pro Webcam C920], device 0: USB Audio [USB Audio]
-                const m = /^card (\d+): (\S+) \[([^\]]*)\], device (\d+)/.exec(line);
+        // webrtc-streamer style: audiocap://N = the N-th capture device (not card N: card 0 of a Pi is HDMI, without input)
+        const capMatch = /^audiocap:\/\/(\d+)$/.exec(path);
+        if (capMatch) {
+            const index = parseInt(capMatch[1]);
 
-                if (m && (line.toLowerCase().includes(path.toLowerCase()))) {
-                    return `plughw:CARD=${m[2]},DEV=${m[4]}`;
-                }
+            if (index < devices.length) {
+                return devices[index].device;
             }
+
+            this.log(`audio device '${audioPath}': there is no capture device ${index}`);
+            return devices.length > 0 ? devices[0].device : "default";
         }
-        catch (err) {
-            this.log("arecord -l failed: " + err);
+
+        // a (part of a) card name, e.g. "C920" or "USB Camera"
+        const match = devices.find(d => d.description.toLowerCase().includes(path.toLowerCase()));
+        if (match) {
+            return match.device;
         }
 
         this.log(`audio device '${audioPath}' not found in 'arecord -l', using it as ALSA device name`);
@@ -470,6 +608,7 @@ export default class CaptureSource extends EventEmitter {
 
         this.log("starting audio: ffmpeg " + args.join(" "));
 
+        const audioStartedAt = Date.now();
         const proc = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
         this.audioProcess = proc;
         this.audioTimestampOffset = null;
@@ -489,7 +628,11 @@ export default class CaptureSource extends EventEmitter {
 
             this.audioProcess = null;
             this.log(`ffmpeg audio exited (code ${code}, signal ${signal})`);
-            this.ScheduleRestart("audio", () => { this.StartAudio().catch(err => this.log("audio restart failed: " + err)); });
+            this.audioFailures = Date.now() - audioStartedAt > 10000 ? 1 : this.audioFailures + 1;
+
+            // a device that did not work: look it up again on the next start
+            this.resolvedAudioDevice = null;
+            this.ScheduleRestart("audio", this.audioFailures, () => { this.StartAudio().catch(err => this.log("audio restart failed: " + err)); });
         });
     }
 
