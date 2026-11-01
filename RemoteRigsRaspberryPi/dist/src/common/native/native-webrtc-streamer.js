@@ -4,7 +4,7 @@ import { LogSettingType, VideoType, WebRTCConnectionType, WebRTCMessage } from '
 import SignalR from '../signalr.js';
 import Debug from '../debug.js';
 import CaptureSource from './capture-source.js';
-// the payload types match what the relay (SIPSorcery) and the browser already expect from webrtc-streamer
+// the payload types the relay (SIPSorcery) and the browser expect
 const H264_PAYLOAD_TYPE = 100;
 const OPUS_PAYLOAD_TYPE = 111;
 // the browser only accepts this H264 variant (setCodecPreferences in WebRTCConnection.ts), the relay uses the same
@@ -17,11 +17,11 @@ const AUDIO_ON_RELAY = false;
 // how long a peer may stay 'disconnected' before it is closed (libdatachannel can recover from a short drop)
 const DISCONNECTED_TIMEOUT_MS = 15000;
 /**
- * WebRTC streamer without the webrtc-streamer binary:
+ * WebRTC streamer of a webcam:
  * - node-datachannel (libdatachannel) is the WebRTC peer (ICE/STUN/TURN, DTLS-SRTP, RTP/RTCP)
  * - ffmpeg captures and encodes (CaptureSource), h264_v4l2m2m = the hardware encoder of the Pi 4
- * - the signaling is the same as with WebRTCStreamerWrapper: the rig makes the offer (createOffer),
- *   the browser / relay answers (setAnswer), candidates are trickled in both directions
+ * - signaling via SignalR: the rig makes the offer (createOffer), the browser / relay answers (setAnswer),
+ *   candidates are trickled in both directions
  */
 export default class NativeWebRTCStreamer {
     static { this.loggerInitialized = false; }
@@ -88,12 +88,6 @@ export default class NativeWebRTCStreamer {
                     break;
                 case "getIceServers":
                     this.GetIceServers(message);
-                    break;
-                case "onReceiveCall":
-                    // only used with the 'call' flow of webrtc-streamer
-                    break;
-                case "call":
-                    this.Error("'call' (browser makes the offer) is not supported by the native streamer, use createOffer");
                     break;
                 default:
                     this.Log("unknown messageType: " + message.messageType);
@@ -167,7 +161,7 @@ export default class NativeWebRTCStreamer {
             this.SendToServer(peer, "receiveOffer", JSON.stringify({ type: type, sdp: sdp }));
         });
         pc.onLocalCandidate((candidate, mid) => {
-            // like webrtc-streamer: the candidates go out after the answer, the other side then has a peer to add them to
+            // the candidates go out after the answer: the other side then has a peer to add them to
             if (peer.remoteDescriptionSet) {
                 this.SendLocalCandidate(peer, candidate, mid);
             }
@@ -249,7 +243,7 @@ export default class NativeWebRTCStreamer {
         }
     }
     GetIceServers(message) {
-        // same format as /api/getIceServers of webrtc-streamer
+        // RTCConfiguration.iceServers format
         const iceServers = [];
         const stun = this.clientRTCConfigurationViewModel.stunServer ?? "";
         const turn = this.ParseTurnServer();
@@ -388,8 +382,8 @@ export default class NativeWebRTCStreamer {
         }
         return servers;
     }
-    // the server sends "username:credential@host:port" (the --turn format of webrtc-streamer);
-    // a TURN REST username contains a ':' itself (expiry:user), the credential (base64) does not
+    // the server sends "username:credential@host:port"; the credential (base64) never contains a ':',
+    // so the user name is everything before the last one
     ParseTurnServer() {
         const turn = this.clientRTCConfigurationViewModel.turnServer ?? "";
         if (turn == "") {
@@ -412,7 +406,7 @@ export default class NativeWebRTCStreamer {
             return isNaN(value) || value <= 0 ? fallback : value;
         };
         const fps = number("fps", 30);
-        // webrtc-streamer took the bitrate in bps or kbps depending on the version: accept both
+        // kbps; a value in bps (>= 50000) is converted
         let bitrate = number("bitrate", 2000);
         if (bitrate >= 50000) {
             bitrate = Math.round(bitrate / 1000);

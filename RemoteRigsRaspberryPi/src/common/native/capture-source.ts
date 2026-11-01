@@ -407,10 +407,11 @@ export default class CaptureSource extends EventEmitter {
         this.emit("video", frame);
     }
 
-    // the video capture devices in the same order as webrtc-streamer (libwebrtc) numbers them:
-    // /dev/video0..63 that have the VIDEO_CAPTURE capability (so no metadata nodes, no codec devices)
+    // the cameras, in /dev/videoN order: devices with the VIDEO_CAPTURE capability, without the Pi's own
+    // codec / ISP devices and without metadata nodes (the 'video-index1' of a USB webcam)
     private ListVideoCaptureDevices(): { device: string, name: string, driver: string }[] {
         const devices: { device: string, name: string, driver: string }[] = [];
+        const isPiInternal = (text: string) => /^(bcm2835|rpi-|pispbe|rp1-)/.test(text);
 
         for (let n = 0; n < 64; n++) {
             const device = `/dev/video${n}`;
@@ -419,15 +420,13 @@ export default class CaptureSource extends EventEmitter {
                 continue;
             }
 
+            const sysfsName = this.ReadSysfs(`/sys/class/video4linux/video${n}/name`);
             const result = spawnSync("v4l2-ctl", ["-d", device, "--info"], { encoding: "utf8", timeout: 2000 });
 
             if (result.error != null) {
-                // no v4l2-ctl (package v4l-utils): use the name from sysfs, skip the Pi's own codec / ISP devices
-                const name = this.ReadSysfs(`/sys/class/video4linux/video${n}/name`);
-                const index = this.ReadSysfs(`/sys/class/video4linux/video${n}/index`);
-
-                if (index == "0" && !/^(bcm2835|rpi-|pispbe|rp1-)/.test(name)) {
-                    devices.push({ device, name, driver: "?" });
+                // no v4l2-ctl (package v4l-utils): sysfs only, index 0 = the video node of a camera
+                if (this.ReadSysfs(`/sys/class/video4linux/video${n}/index`) == "0" && !isPiInternal(sysfsName)) {
+                    devices.push({ device, name: sysfsName, driver: "?" });
                 }
                 continue;
             }
@@ -436,14 +435,12 @@ export default class CaptureSource extends EventEmitter {
             const deviceCaps = /Device Caps\s*:\s*0x([0-9a-fA-F]+)/.exec(output);
             const capabilities = /Capabilities\s*:\s*0x([0-9a-fA-F]+)/.exec(output);
             const caps = parseInt((deviceCaps ?? capabilities)?.[1] ?? "0", 16);
+            const name = /Card type\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? sysfsName;
+            const driver = /Driver name\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? "";
 
             // V4L2_CAP_VIDEO_CAPTURE = 0x00000001
-            if ((caps & 0x1) != 0) {
-                devices.push({
-                    device,
-                    name: /Card type\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? "",
-                    driver: /Driver name\s*:\s*(.*)/.exec(output)?.[1]?.trim() ?? "",
-                });
+            if ((caps & 0x1) != 0 && !isPiInternal(driver) && !isPiInternal(name)) {
+                devices.push({ device, name, driver });
             }
         }
 
@@ -459,10 +456,15 @@ export default class CaptureSource extends EventEmitter {
         }
     }
 
+    /**
+     * devicepath can be:
+     * - a device path: /dev/v4l/by-id/usb-...-video-index0 (stays the same per camera), /dev/video2
+     * - a number: the N-th camera, counting from 0 (see 'video capture devices' in the log)
+     * - (a part of) the camera name, e.g. "Autodarts"
+     */
     private ResolveVideoDevice(devicePath: string): string {
         const path = devicePath.trim();
 
-        // a real device path: /dev/video0, /dev/v4l/by-id/usb-...-video-index0
         if (path.startsWith("/dev/")) {
             return path;
         }
@@ -470,30 +472,20 @@ export default class CaptureSource extends EventEmitter {
         const devices = this.ListVideoCaptureDevices();
         this.log("video capture devices: " + (devices.length == 0 ? "none" : devices.map((d, i) => `[${i}] ${d.device} '${d.name}' (${d.driver})`).join(" | ")));
 
-        // webrtc-streamer style: videocap://N = the N-th capture device
-        const capMatch = /^videocap:\/\/(\d+)$/.exec(path);
-        if (capMatch) {
-            const index = parseInt(capMatch[1]);
+        const indexMatch = /^(\d+)$/.exec(path);
+        if (indexMatch) {
+            const index = parseInt(indexMatch[1]);
 
-            // a Pi internal device (ISP / codec) is never the camera that was meant: then take the USB webcam
-            const isPiInternal = (d: { name: string, driver: string }) => /^(bcm2835|rpi-|pispbe|rp1-)/.test(d.driver) || /^(bcm2835|rpi-|pispbe|rp1-)/.test(d.name);
-
-            if (index < devices.length && !isPiInternal(devices[index])) {
+            if (index < devices.length) {
                 this.log(`video device '${devicePath}' -> ${devices[index].device} '${devices[index].name}'`);
                 return devices[index].device;
             }
 
-            // fewer devices than webrtc-streamer saw: the USB webcam (uvcvideo) is the best guess
-            const uvc = devices.find(d => d.driver == "uvcvideo") ?? devices.find(d => !isPiInternal(d));
-            if (uvc != null) {
-                this.log(`video device '${devicePath}': capture device ${index} is not a camera, using ${uvc.device} '${uvc.name}'`);
-                return uvc.device;
-            }
-
-            return "/dev/video0";
+            const fallback = devices.length > 0 ? devices[0].device : "/dev/video0";
+            this.log(`video device '${devicePath}': there is no camera ${index}, using ${fallback}`);
+            return fallback;
         }
 
-        // a (part of a) camera name, e.g. "C920"
         const match = devices.find(d => d.name.toLowerCase().includes(path.toLowerCase()));
         if (match) {
             this.log(`video device '${devicePath}' -> ${match.device} '${match.name}'`);
@@ -537,16 +529,12 @@ export default class CaptureSource extends EventEmitter {
             return path;
         }
 
-        // a card number
-        if (/^\d+$/.test(path)) {
-            return `plughw:${path},0`;
-        }
-
         const devices = this.ListAudioCaptureDevices();
         this.log("audio capture devices: " + (devices.length == 0 ? "none" : devices.map((d, i) => `[${i}] ${d.description}`).join(" | ")));
 
-        // webrtc-streamer style: audiocap://N = the N-th capture device (not card N: card 0 of a Pi is HDMI, without input)
-        const capMatch = /^audiocap:\/\/(\d+)$/.exec(path);
+        // a number = the N-th microphone, counting from 0
+        // (not ALSA card N: card 0 of a Pi is HDMI, without input)
+        const capMatch = /^(\d+)$/.exec(path);
         if (capMatch) {
             const index = parseInt(capMatch[1]);
 
