@@ -16,7 +16,10 @@ const H264_FMTP = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-
 
 const VIDEO_MID = "0";
 const AUDIO_MID = "1";
-const STREAM_ID = "remoterigs";
+// video and audio in separate streams: tracks in one stream are synchronized by the browser (lip sync), which
+// delays the video to the audio jitter buffer; for a rig a fast picture matters more (the browser combines them)
+const VIDEO_STREAM_ID = "remoterigs-video";
+const AUDIO_STREAM_ID = "remoterigs-audio";
 
 // the relay on the server (LocalMediaRelay) does not handle audio yet: only send audio on direct connections
 const AUDIO_ON_RELAY = false;
@@ -159,7 +162,7 @@ export default class NativeWebRTCStreamer {
         const videoSsrc = randomInt(1, 0x7fffffff);
         const video = new nodeDataChannel.Video(VIDEO_MID, "SendOnly");
         video.addH264Codec(H264_PAYLOAD_TYPE, H264_FMTP);
-        video.addSSRC(videoSsrc, "video", STREAM_ID, "video");
+        video.addSSRC(videoSsrc, "video", VIDEO_STREAM_ID, "video");
 
         const videoTrack = pc.addTrack(video);
         const videoConfig = new nodeDataChannel.RtpPacketizationConfig(videoSsrc, "video", H264_PAYLOAD_TYPE, 90000);
@@ -178,7 +181,7 @@ export default class NativeWebRTCStreamer {
             const audioSsrc = randomInt(1, 0x7fffffff);
             const audio = new nodeDataChannel.Audio(AUDIO_MID, "SendOnly");
             audio.addOpusCodec(OPUS_PAYLOAD_TYPE);
-            audio.addSSRC(audioSsrc, "audio", STREAM_ID, "audio");
+            audio.addSSRC(audioSsrc, "audio", AUDIO_STREAM_ID, "audio");
 
             audioTrack = pc.addTrack(audio);
             audioConfig = new nodeDataChannel.RtpPacketizationConfig(audioSsrc, "audio", OPUS_PAYLOAD_TYPE, 48000);
