@@ -72,13 +72,27 @@ export default class Debug {
         Debug.error_callback();
     }
 
-    public static SendLogModel(logModel: LogModel): void {
+    public static Exception(name: string, message: string, ex: unknown): Promise<void> {
+        var date = new Date();
+        var logModel = new LogModel();
+        var detail = ex instanceof Error ? (ex.stack ?? ex.message) : String(ex);
+
+        logModel.dateTime = date;
+        logModel.name = name;
+        logModel.message = "EXCEPTION: " + message + " - " + detail;
+
+        console.error(date.toLocaleTimeString() + " / " + name + " / EXCEPTION: " + message + " - " + detail);
+
+        return Debug.SendLogModel(logModel);
+    }
+
+    public static SendLogModel(logModel: LogModel): Promise<void> {
         var tStatusModel = new StatusModel();
 
         tStatusModel.type = StatusType.RigLog;
         tStatusModel.value = logModel;
 
-        SignalR.UpdateStatus(tStatusModel);
+        return SignalR.UpdateStatus(tStatusModel);
     }
 
     public static GetLogSetting(pLogSettingType: LogSettingType, id?: number): boolean {

@@ -208,13 +208,13 @@ export default class SignalR {
         }
     }
 
-    public static UpdateStatus(pStatusModel: StatusModel): void {
+    public static UpdateStatus(pStatusModel: StatusModel): Promise<void> {
         if (SignalR.hubConnection != null && SignalR.IsConnected()) {
             if (pStatusModel.type != StatusType.RigLog) {
                 Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
             }
 
-            SignalR.hubConnection.invoke('UpdateStatus', pStatusModel)
+            return SignalR.hubConnection.invoke('UpdateStatus', pStatusModel)
                 .then(() => {
                     if (pStatusModel.type != StatusType.RigLog) {
                         Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
@@ -226,6 +226,8 @@ export default class SignalR {
         }
         else {
             Debug.LogAlways(SignalR.GetName(), "outgoing UpdateStatus: no hub connection", false);
+
+            return Promise.resolve();
         }
     }
 

@@ -48,11 +48,21 @@ export default class Debug {
         console.error(date.toLocaleTimeString() + " / " + name + " / " + message);
         Debug.error_callback();
     }
+    static Exception(name, message, ex) {
+        var date = new Date();
+        var logModel = new LogModel();
+        var detail = ex instanceof Error ? (ex.stack ?? ex.message) : String(ex);
+        logModel.dateTime = date;
+        logModel.name = name;
+        logModel.message = "EXCEPTION: " + message + " - " + detail;
+        console.error(date.toLocaleTimeString() + " / " + name + " / EXCEPTION: " + message + " - " + detail);
+        return Debug.SendLogModel(logModel);
+    }
     static SendLogModel(logModel) {
         var tStatusModel = new StatusModel();
         tStatusModel.type = StatusType.RigLog;
         tStatusModel.value = logModel;
-        SignalR.UpdateStatus(tStatusModel);
+        return SignalR.UpdateStatus(tStatusModel);
     }
     static GetLogSetting(pLogSettingType, id) {
         if (Server.rig != null) {

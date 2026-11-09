@@ -17,6 +17,18 @@ export default class Server {
                 this.Shutdown();
             }
         });
+        // Last line of defence: an exception nobody caught (e.g. in a timer callback).
+        // Report it to the site first, then shut down so systemd restarts us with a clean state.
+        process.on('uncaughtException', (err) => {
+            const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
+            Promise.race([Debug.Exception(this.GetName(), "UNCAUGHT EXCEPTION", err), timeout])
+                .catch(() => { })
+                .finally(() => this.Shutdown(1));
+        });
+        // A rejected promise without a catch: report it, keep running.
+        process.on('unhandledRejection', (reason) => {
+            Debug.Exception(this.GetName(), "UNHANDLED PROMISE REJECTION", reason).catch(() => { });
+        });
     }
     Start(configPath) {
         //this.InitHandlers();
@@ -55,14 +67,19 @@ export default class Server {
             Debug.Error(this.GetName(), "rig unique code is not defined in config.json");
         }
     }
-    Shutdown() {
+    Shutdown(exitCode = 0) {
         if (Server.rig != null) {
             Debug.LogAlways(this.GetName(), "SHUTDOWN", true);
-            Server.rig.Shutdown();
+            try {
+                Server.rig.Shutdown();
+            }
+            catch (ex) {
+                console.error("error during rig shutdown: " + ex);
+            }
             SignalR.StopConnection();
             Server.rig = null;
         }
-        process.exit(0);
+        process.exit(exitCode);
     }
     SetupVariables() {
         Server.signalr = Server.serverurl + "/righub";

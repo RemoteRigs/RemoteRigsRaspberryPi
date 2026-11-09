@@ -174,7 +174,7 @@ export default class SignalR {
             if (pStatusModel.type != StatusType.RigLog) {
                 Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
             }
-            SignalR.hubConnection.invoke('UpdateStatus', pStatusModel)
+            return SignalR.hubConnection.invoke('UpdateStatus', pStatusModel)
                 .then(() => {
                 if (pStatusModel.type != StatusType.RigLog) {
                     Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
@@ -186,6 +186,7 @@ export default class SignalR {
         }
         else {
             Debug.LogAlways(SignalR.GetName(), "outgoing UpdateStatus: no hub connection", false);
+            return Promise.resolve();
         }
     }
     static SendWebRTCMessage(message) {

@@ -91,6 +91,7 @@ export default class Component {
                             this[this.component.codeBlocks[i].name] = new Function(this.component.codeBlocks[i].code);
                             break;
                     }
+                    this[this.component.codeBlocks[i].name] = this.WrapCodeBlock(this.component.codeBlocks[i], this[this.component.codeBlocks[i].name]);
                     this.Log("codeblock: '" + this.component.codeBlocks[i].name.toLowerCase() + "'");
                 }
                 catch (ex) {
@@ -142,7 +143,7 @@ export default class Component {
                         Code.runSandboxed(this.component.codeBlocks[i].code, this.SandboxVars);
                     }
                     catch (ex) {
-                        this.Log("ERROR during execution of code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
+                        this.LogAlways("ERROR during execution of code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
                     }
                 }
             }
@@ -162,7 +163,7 @@ export default class Component {
                         Code.runSandboxed(this.component.codeBlocks[i].code, this.SandboxVars);
                     }
                     catch (ex) {
-                        this.Log("ERROR during execution of shutdown code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
+                        this.LogAlways("ERROR during execution of shutdown code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
                     }
                 }
             }
@@ -186,7 +187,7 @@ export default class Component {
                         });
                     }
                     catch (ex) {
-                        this.Log("ERROR during execution of ProcessKeyEvent code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
+                        this.LogAlways("ERROR during execution of ProcessKeyEvent code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
                     }
                 }
             }
@@ -229,7 +230,7 @@ export default class Component {
                 });
             }
             catch (ex) {
-                this.Log("ERROR during execution of PinAlert code block #" + code.id + " '" + code.name + "' - error: " + ex);
+                this.LogAlways("ERROR during execution of PinAlert code block #" + code.id + " '" + code.name + "' - error: " + ex);
             }
         }
     }
@@ -343,7 +344,30 @@ export default class Component {
     }
     SetTimeOut(name, callback, delay) {
         this.ResetTimeOut(name);
-        this.timeout[name] = setTimeout(callback, delay);
+        this.timeout[name] = setTimeout(() => {
+            try {
+                callback();
+            }
+            catch (ex) {
+                this.CodeError("timeout '" + name + "'", ex);
+            }
+        }, delay);
+    }
+    // Wraps a code block function so a runtime error is reported to the site instead of crashing the process.
+    WrapCodeBlock(codeBlock, fn) {
+        const component = this;
+        return function (...args) {
+            try {
+                return fn.apply(this, args);
+            }
+            catch (ex) {
+                component.CodeError("function '" + codeBlock.name + "' (code block #" + codeBlock.id + ")", ex);
+                return undefined;
+            }
+        };
+    }
+    CodeError(where, ex) {
+        Debug.Exception(this.GetName(), "ERROR in " + where, ex).catch(() => { });
     }
     ResetTimeOut(name) {
         if (this.timeout[name] != undefined) {
