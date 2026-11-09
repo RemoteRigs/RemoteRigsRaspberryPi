@@ -8,7 +8,7 @@ type CallbackType = () => void;
 
 export default class Pin {
     private microcontrollerpin: ComponentMicroControllerPinViewModel;
-    private pin: Gpio;
+    private pin: Gpio | null = null;
     private component: Component;
 
     constructor(component: Component, pin: ComponentMicroControllerPinViewModel) {
@@ -47,17 +47,18 @@ export default class Pin {
             }
         }
         else {
-            Debug.Error(this.GetName(), "invalid pin");
+            Debug.Warning(this.GetName(), "no GPIO configured, pin is disabled (null pin)");
 
-            this.pin = new Gpio(1, {
-                mode: Gpio.INPUT,
-                pullUpDown: Gpio.PUD_DOWN,
-                alert: true
-            });
+            this.pin = null;
         }
     }
 
     public servoWrite(value: number): void {
+        if (this.pin == null) {
+            Debug.Warning(this.GetName(), "servoWrite(" + value + ") ignored, no GPIO configured");
+            return;
+        }
+
         this.pin.servoWrite(value);
     }
 
@@ -66,6 +67,11 @@ export default class Pin {
     }
 
     public Read(): number {
+        if (this.pin == null) {
+            Debug.Warning(this.GetName(), "Read() returns 0, no GPIO configured");
+            return 0;
+        }
+
         return this.pin.digitalRead();
     }
 
@@ -79,6 +85,8 @@ export default class Pin {
 
         if (this.microcontrollerpin.componentMicroControllerPin.gpio != undefined) {
             tMessage += " - GPIO: '" + this.microcontrollerpin.componentMicroControllerPin.gpio + "'";
+        } else {
+            tMessage += " - GPIO: none (null pin)";
         }
 
         //if (this.microcontrollerpin.codeBlock != undefined) {

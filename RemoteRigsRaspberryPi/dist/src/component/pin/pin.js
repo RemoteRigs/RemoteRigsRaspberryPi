@@ -3,6 +3,7 @@ import { PinMode, PinPullUpDown } from '../../models/models.js';
 import Debug from '../../common/debug.js';
 export default class Pin {
     constructor(component, pin) {
+        this.pin = null;
         this.component = component;
         this.microcontrollerpin = pin;
         if (this.microcontrollerpin.componentMicroControllerPin.gpio != undefined) {
@@ -35,21 +36,25 @@ export default class Pin {
             }
         }
         else {
-            Debug.Error(this.GetName(), "invalid pin");
-            this.pin = new Gpio(1, {
-                mode: Gpio.INPUT,
-                pullUpDown: Gpio.PUD_DOWN,
-                alert: true
-            });
+            Debug.Warning(this.GetName(), "no GPIO configured, pin is disabled (null pin)");
+            this.pin = null;
         }
     }
     servoWrite(value) {
+        if (this.pin == null) {
+            Debug.Warning(this.GetName(), "servoWrite(" + value + ") ignored, no GPIO configured");
+            return;
+        }
         this.pin.servoWrite(value);
     }
     GetEnablePullUp() {
         return this.microcontrollerpin.pinPullUpDown == PinPullUpDown.PUD_UP;
     }
     Read() {
+        if (this.pin == null) {
+            Debug.Warning(this.GetName(), "Read() returns 0, no GPIO configured");
+            return 0;
+        }
         return this.pin.digitalRead();
     }
     GetLogMessage() {
@@ -59,6 +64,9 @@ export default class Pin {
         tMessage += " - PinPullUpDown: '" + this.GetPinPullUpDownStr() + "'";
         if (this.microcontrollerpin.componentMicroControllerPin.gpio != undefined) {
             tMessage += " - GPIO: '" + this.microcontrollerpin.componentMicroControllerPin.gpio + "'";
+        }
+        else {
+            tMessage += " - GPIO: none (null pin)";
         }
         //if (this.microcontrollerpin.codeBlock != undefined) {
         //    tMessage += " - AlertCode: '" + this.microcontrollerpin.componentMicroControllerPin.gpio + "'";

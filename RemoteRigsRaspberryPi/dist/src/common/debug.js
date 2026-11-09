@@ -29,6 +29,15 @@ export default class Debug {
         }
         console.log(date.toLocaleTimeString() + " / " + name + " / " + message);
     }
+    static Warning(name, message) {
+        var date = new Date();
+        var logModel = new LogModel();
+        logModel.dateTime = date;
+        logModel.name = name;
+        logModel.message = "WARNING: " + message;
+        Debug.SendLogModel(logModel);
+        console.warn(date.toLocaleTimeString() + " / " + name + " / WARNING: " + message);
+    }
     static Error(name, message) {
         var date = new Date();
         var logModel = new LogModel();

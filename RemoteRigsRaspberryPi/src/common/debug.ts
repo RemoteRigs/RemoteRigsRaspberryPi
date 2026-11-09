@@ -46,6 +46,18 @@ export default class Debug {
         console.log(date.toLocaleTimeString() + " / " + name + " / " + message);
     }
 
+    public static Warning(name: string, message: string): void {
+        var date = new Date();
+        var logModel = new LogModel();
+
+        logModel.dateTime = date;
+        logModel.name = name;
+        logModel.message = "WARNING: " + message;
+
+        Debug.SendLogModel(logModel);
+        console.warn(date.toLocaleTimeString() + " / " + name + " / WARNING: " + message);
+    }
+
     public static Error(name: string, message: string): void {
         var date = new Date();
         var logModel = new LogModel();
