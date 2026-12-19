@@ -424,7 +424,7 @@ export interface IKeyEventClientModel {
     keyDown: boolean;
 }
 
-/** The operator of the rig changed; hasOperator is false when the operator stopped and nobody took over. */
+/** The operator of the rig changed; hasOperator is false when the operator stopped and nobody took over, or when the connection with the server is lost. */
 export interface OperatorChangedModel {
     hasOperator: boolean;
 }

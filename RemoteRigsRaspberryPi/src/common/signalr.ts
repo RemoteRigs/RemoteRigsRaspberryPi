@@ -91,6 +91,7 @@ export default class SignalR {
 
         SignalR.hubConnection.onreconnecting((error) => {
             Debug.LogAlways(SignalR.GetName(), "hub connection lost, attempting to reconnect..." + (error ? (" reason: " + error) : ""), true);
+            SignalR.OperatorLost();
         });
 
         SignalR.hubConnection.onreconnected(() => {
@@ -100,6 +101,7 @@ export default class SignalR {
 
         SignalR.hubConnection.onclose((error) => {
             Debug.LogAlways(SignalR.GetName(), "hub connection closed" + (error ? (": " + error) : ""), true);
+            SignalR.OperatorLost();
             // a new connection signs in itself (StartConnection)
             SignalR.CancelSignInRetry();
             SignalR.ScheduleReconnect();
@@ -115,6 +117,14 @@ export default class SignalR {
                 Debug.LogAlways(SignalR.GetName(), "failed to establish hub connection: " + err, false);
                 SignalR.ScheduleReconnect();
             });
+    }
+
+    /// Without a connection nobody can operate the rig: the components get the same event as when the operator stops.
+    /// Can be sent twice for one lost connection (reconnecting, then closed).
+    private static OperatorLost(): void {
+        if (Server.rig != null) {
+            Server.rig.OperatorChanged({ hasOperator: false });
+        }
     }
 
     private static ScheduleReconnect(): void {
