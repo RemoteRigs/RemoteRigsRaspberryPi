@@ -424,6 +424,11 @@ export interface IKeyEventClientModel {
     keyDown: boolean;
 }
 
+/** The operator of the rig changed; hasOperator is false when the operator stopped and nobody took over. */
+export interface OperatorChangedModel {
+    hasOperator: boolean;
+}
+
 export enum LogSettingType {
     None = 0,
     KeyEvents = 8,
@@ -1464,6 +1469,7 @@ export enum CodeBlockType {
     ProcessKeyEvent = 5,
     Function = 6,
     Shutdown = 10,
+    OperatorChanged = 11,
     ComponentViewHTML = 20,
     ComponentViewFunction = 21,
 }

@@ -10,7 +10,7 @@ import Pin from './pin/pin.js';
 import Property from './property/property.js';
 import Input from './input/input.js';
 
-import { ClientRTCConfigurationViewModel, CodeBlockType, CodeBlockViewModel, ComponentType, ComponentViewModel, HighScoreModel, KeyEventClientModel, LogSettingType, StatusType, WebRTCMessage } from '../models/models.js';
+import { ClientRTCConfigurationViewModel, CodeBlockType, CodeBlockViewModel, ComponentType, ComponentViewModel, HighScoreModel, KeyEventClientModel, LogSettingType, OperatorChangedModel, StatusType, WebRTCMessage } from '../models/models.js';
 import SignalR from '../common/signalr.js';
 import Rig from '../rig.js';
 
@@ -255,6 +255,31 @@ export default class Component {
                     }
                     catch (ex) {
                         this.LogAlways("ERROR during execution of ProcessKeyEvent code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
+                    }
+                }
+            }
+        }
+    }
+
+    public OperatorChanged(event: OperatorChangedModel): void {
+        for (const key in this.child) {
+            this.child[key].OperatorChanged(event);
+        }
+
+        for (var i = 0; i < this.component.codeBlocks.length; i++) {
+            if (this.component.codeBlocks[i].type == CodeBlockType.OperatorChanged) {
+                try {
+                    eval(this.component.codeBlocks[i].code);
+                }
+                catch (ex_eval) {
+                    try {
+                        Code.runSandboxed(this.component.codeBlocks[i].code, {
+                            event: event,
+                            ...this.SandboxVars,
+                        });
+                    }
+                    catch (ex) {
+                        this.LogAlways("ERROR during execution of OperatorChanged code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
                     }
                 }
             }

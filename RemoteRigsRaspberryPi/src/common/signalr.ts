@@ -4,7 +4,7 @@ import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
 import UsbCameras, { UsbCamerasResult } from './usb-cameras.js';
-import { KeyEventClientModel, LogSettingType, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType } from '../models/models.js';
+import { KeyEventClientModel, LogSettingType, OperatorChangedModel, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType } from '../models/models.js';
 
 export default class SignalR {
     private static hubConnection: signalR.HubConnection | null = null;
@@ -37,6 +37,15 @@ export default class SignalR {
             }
             else {
                 Debug.LogAlways(SignalR.GetName(), "no rig to process keyevent", true);
+            }
+        });
+
+        SignalR.hubConnection.on("operator-changed", (operatorChangedModel: OperatorChangedModel) => {
+            // no rig (yet): nothing to do, its components start in their initial state
+            if (Server.rig != null) {
+                Debug.LogAlways(SignalR.GetName(), "operator changed, " + (operatorChangedModel.hasOperator ? "new operator" : "no operator"), true);
+
+                Server.rig.OperatorChanged(operatorChangedModel);
             }
         });
 

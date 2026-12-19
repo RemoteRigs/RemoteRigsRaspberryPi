@@ -2,7 +2,7 @@ import Component from './component/component.js';
 import Debug from './common/debug.js';
 import SignalR from './common/signalr.js';
 
-import { RigClientViewModel, KeyEventClientModel, WebRTCMessage, StatusModel, StatusType, RigModelLoadedModel } from './models/models.js';
+import { RigClientViewModel, KeyEventClientModel, OperatorChangedModel, WebRTCMessage, StatusModel, StatusType, RigModelLoadedModel } from './models/models.js';
 
 export default class Rig {
 
@@ -79,6 +79,12 @@ export default class Rig {
     public ProcessKeyEvent(event: KeyEventClientModel): void {
         for (var i = 0; i < this.components.length; i++) {
             this.components[i].ProcessKeyEvent(event);
+        }
+    }
+
+    public OperatorChanged(event: OperatorChangedModel): void {
+        for (var i = 0; i < this.components.length; i++) {
+            this.components[i].OperatorChanged(event);
         }
     }
 
