@@ -3,6 +3,7 @@ import Server from './../server.js';
 import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
+import UsbCameras, { UsbCamerasResult } from './usb-cameras.js';
 import { KeyEventClientModel, LogSettingType, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType } from '../models/models.js';
 
 export default class SignalR {
@@ -65,6 +66,18 @@ export default class SignalR {
                     exec("shutdown now");
                     break;
             }
+        });
+
+        // request from the server (rig model editor, DIY): which USB cameras are connected and what they support.
+        // The returned value is the answer (SignalR client result); the server waits for it.
+        SignalR.hubConnection.on("get-usb-cameras", async (): Promise<UsbCamerasResult> => {
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming get-usb-cameras");
+
+            const result = await UsbCameras.List();
+
+            Debug.LogAlways(SignalR.GetName(), "get-usb-cameras: " + (result.error != "" ? "error: " + result.error : result.cameras.length + " camera(s): " + result.cameras.map(c => `[${c.index}] ${c.device} '${c.name}'`).join(" | ")), true);
+
+            return result;
         });
 
         SignalR.hubConnection.onreconnecting((error) => {
@@ -191,6 +204,11 @@ export default class SignalR {
                         Debug.LogAlways(SignalR.GetName(), "sign in to server successful", true);
                         Debug.LogAlways(SignalR.GetName(), "rig #" + rigClientViewModel.id + " '" + rigClientViewModel.name + "'", true);
                         Debug.LogAlways(SignalR.GetName(), "rig model #" + rigClientViewModel.rigModelViewModel.id + " '" + rigClientViewModel.rigModelViewModel.name + "'", true);
+
+                        // stop the old rig first, otherwise its timers keep running and can keep controlling the pins
+                        if (Server.rig != null) {
+                            Server.rig.Shutdown();
+                        }
 
                         Server.rig = new Rig(rigClientViewModel);
 
