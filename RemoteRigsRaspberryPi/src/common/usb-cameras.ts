@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
+import CaptureSource from './native/capture-source.js';
 
 /** One resolution of a pixel format, with the frame rates the camera offers for it. */
 export interface UsbCameraResolution {
@@ -32,7 +33,29 @@ export interface UsbCamerasResult {
     error: string;               // "" when the cameras could be listed
 }
 
+/** The answer to the server's 'get-usb-camera-snapshot' request. */
+export interface UsbCameraSnapshotResult {
+    image: string;               // JPEG, base64; "" when there is an error
+    error: string;               // "" when the snapshot was taken
+}
+
+interface SnapshotRun {
+    image: Buffer;               // empty when it failed
+    stderr: string;
+    missing: boolean;            // no ffmpeg on this rig
+    timedOut: boolean;
+}
+
 const TIMEOUT_MS = 4000;
+
+// per attempt (at most two); the server waits 25 s for the answer
+const SNAPSHOT_TIMEOUT_MS = 8000;
+const SNAPSHOT_KEYFRAME_TIMEOUT_MS = 4000;
+const SNAPSHOT_MAX_WIDTH = 960;
+// the first frames of a camera are often dark or green, until its exposure is adjusted
+const SNAPSHOT_SKIP_FRAMES = 10;
+// the server closes the connection of a rig that sends more than 512 KB in one message (base64 adds a third)
+const SNAPSHOT_MAX_BYTES = 360 * 1024;
 const MAX_CAMERAS = 8;
 
 // the Pi's own codec / ISP devices are no cameras
@@ -69,6 +92,104 @@ export default class UsbCameras {
         catch (ex) {
             return { cameras: [], error: "" + ex };
         }
+    }
+
+    // ---------------------------------------------------------------- snapshot
+
+    /**
+     * One picture of a camera, to check whether it works.
+     * A camera that is streaming can't be opened again: the picture then comes from the stream.
+     */
+    public static async Snapshot(device: string): Promise<UsbCameraSnapshotResult> {
+        try {
+            if (!/^\/dev\/video\d{1,2}$/.test(device)) {
+                return { image: "", error: "Unknown camera '" + device + "'." };
+            }
+
+            const keyframe = await CaptureSource.NextKeyframe(device, SNAPSHOT_KEYFRAME_TIMEOUT_MS);
+
+            if (keyframe != null) {
+                return UsbCameras.ToSnapshotResult(await UsbCameras.RunSnapshot(["-f", "h264", "-i", "pipe:0"], 0, keyframe));
+            }
+
+            // mjpeg first, like the stream does; then the default format of the camera
+            const first = await UsbCameras.RunSnapshot(["-f", "v4l2", "-input_format", "mjpeg", "-i", device], SNAPSHOT_SKIP_FRAMES);
+
+            if (first.image.length > 0 || first.missing || /resource busy|No such (file|device)/i.test(first.stderr)) {
+                return UsbCameras.ToSnapshotResult(first);
+            }
+
+            return UsbCameras.ToSnapshotResult(await UsbCameras.RunSnapshot(["-f", "v4l2", "-i", device], SNAPSHOT_SKIP_FRAMES));
+        }
+        catch (ex) {
+            return { image: "", error: "" + ex };
+        }
+    }
+
+    private static RunSnapshot(input: string[], skipFrames: number, stdin?: Buffer): Promise<SnapshotRun> {
+        const args = [
+            "-hide_banner", "-loglevel", "error",
+            ...input,
+            "-an",
+            "-vf", `select=gte(n\\,${skipFrames}),scale=min(${SNAPSHOT_MAX_WIDTH}\\,iw):-2`,
+            "-frames:v", "1",
+            "-c:v", "mjpeg", "-q:v", "5",
+            "-f", "image2pipe", "pipe:1",
+        ];
+
+        return new Promise((resolve) => {
+            // SIGKILL: ffmpeg can ignore SIGTERM while it waits for a camera that sends nothing
+            const proc = execFile("ffmpeg", args, { encoding: "buffer", timeout: SNAPSHOT_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+                resolve({
+                    image: error == null ? stdout : Buffer.alloc(0),
+                    stderr: stderr.toString("utf8").trim(),
+                    missing: (error as NodeJS.ErrnoException | null)?.code == "ENOENT",
+                    timedOut: error?.killed == true,
+                });
+            });
+
+            // ffmpeg can stop before it has read everything (EPIPE): its exit is the answer
+            proc.stdin?.on("error", () => { });
+            proc.stdin?.end(stdin);
+        });
+    }
+
+    private static ToSnapshotResult(run: SnapshotRun): UsbCameraSnapshotResult {
+        if (run.image.length > SNAPSHOT_MAX_BYTES) {
+            return { image: "", error: "The picture is too large to send (" + Math.round(run.image.length / 1024) + " KB)." };
+        }
+
+        if (run.image.length > 0) {
+            return { image: run.image.toString("base64"), error: "" };
+        }
+
+        return { image: "", error: UsbCameras.SnapshotError(run) };
+    }
+
+    private static SnapshotError(run: SnapshotRun): string {
+        if (run.missing) {
+            return "ffmpeg is not installed on the rig.";
+        }
+
+        if (/resource busy/i.test(run.stderr)) {
+            return "The camera is in use by another program, or by a stream that gives no picture.";
+        }
+
+        if (/No space left on device/i.test(run.stderr)) {
+            return "Not enough USB bandwidth for this camera while another one is streaming. Use a lower resolution or another USB port.";
+        }
+
+        if (/No such (file|device)/i.test(run.stderr)) {
+            return "The camera is gone. Check its USB cable and ask the rig again.";
+        }
+
+        if (run.timedOut) {
+            return "The camera was found, but it gives no picture.";
+        }
+
+        // the last line is the reason ffmpeg stopped
+        const detail = run.stderr.split("\n").pop()?.trim().substring(0, 200) ?? "";
+        return "The camera gives no picture" + (detail != "" ? ": " + detail : ".");
     }
 
     // ---------------------------------------------------------------- devices

@@ -3,7 +3,7 @@ import Server from './../server.js';
 import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
-import UsbCameras, { UsbCamerasResult } from './usb-cameras.js';
+import UsbCameras, { UsbCameraSnapshotResult, UsbCamerasResult } from './usb-cameras.js';
 import { KeyEventClientModel, LogSettingType, OperatorChangedModel, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType } from '../models/models.js';
 
 export default class SignalR {
@@ -85,6 +85,17 @@ export default class SignalR {
             const result = await UsbCameras.List();
 
             Debug.LogAlways(SignalR.GetName(), "get-usb-cameras: " + (result.error != "" ? "error: " + result.error : result.cameras.length + " camera(s): " + result.cameras.map(c => `[${c.index}] ${c.device} '${c.name}'`).join(" | ")), true);
+
+            return result;
+        });
+
+        // request from the server (same dialog): one picture of a camera, to check whether it works
+        SignalR.hubConnection.on("get-usb-camera-snapshot", async (device: string): Promise<UsbCameraSnapshotResult> => {
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming get-usb-camera-snapshot " + device);
+
+            const result = await UsbCameras.Snapshot(device);
+
+            Debug.LogAlways(SignalR.GetName(), "get-usb-camera-snapshot " + device + ": " + (result.error != "" ? "error: " + result.error : "ok"), true);
 
             return result;
         });

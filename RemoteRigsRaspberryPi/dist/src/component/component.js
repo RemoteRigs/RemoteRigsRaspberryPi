@@ -193,6 +193,29 @@ export default class Component {
             }
         }
     }
+    OperatorChanged(event) {
+        for (const key in this.child) {
+            this.child[key].OperatorChanged(event);
+        }
+        for (var i = 0; i < this.component.codeBlocks.length; i++) {
+            if (this.component.codeBlocks[i].type == CodeBlockType.OperatorChanged) {
+                try {
+                    eval(this.component.codeBlocks[i].code);
+                }
+                catch (ex_eval) {
+                    try {
+                        Code.runSandboxed(this.component.codeBlocks[i].code, {
+                            event: event,
+                            ...this.SandboxVars,
+                        });
+                    }
+                    catch (ex) {
+                        this.LogAlways("ERROR during execution of OperatorChanged code block #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "' - error: " + ex);
+                    }
+                }
+            }
+        }
+    }
     PutWebRTCMessage(message) {
         if (this.component.id == message.componentId) {
             this.Log("PutWebRTCMessage userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId);

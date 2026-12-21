@@ -1016,6 +1016,7 @@ export var CodeBlockType;
     CodeBlockType[CodeBlockType["ProcessKeyEvent"] = 5] = "ProcessKeyEvent";
     CodeBlockType[CodeBlockType["Function"] = 6] = "Function";
     CodeBlockType[CodeBlockType["Shutdown"] = 10] = "Shutdown";
+    CodeBlockType[CodeBlockType["OperatorChanged"] = 11] = "OperatorChanged";
     CodeBlockType[CodeBlockType["ComponentViewHTML"] = 20] = "ComponentViewHTML";
     CodeBlockType[CodeBlockType["ComponentViewFunction"] = 21] = "ComponentViewFunction";
 })(CodeBlockType || (CodeBlockType = {}));

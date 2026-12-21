@@ -56,6 +56,11 @@ export default class Rig {
             this.components[i].ProcessKeyEvent(event);
         }
     }
+    OperatorChanged(event) {
+        for (var i = 0; i < this.components.length; i++) {
+            this.components[i].OperatorChanged(event);
+        }
+    }
     PutWebRTCMessage(message) {
         for (var i = 0; i < this.components.length; i++) {
             this.components[i].PutWebRTCMessage(message);

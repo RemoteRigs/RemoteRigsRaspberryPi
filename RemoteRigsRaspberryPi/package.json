@@ -7,11 +7,11 @@
   },
   "private": false,
   "dependencies": {
-    "@microsoft/signalr": "^8.0.7",
-    "node-datachannel": "^0.33.6",
+    "@microsoft/signalr": "^10.0.11",
+    "node-datachannel": "^0.33.7",
     "pigpio": "^3.3.1"
   },
   "devDependencies": {
-    "@types/node": "^22.15.3"
+    "@types/node": "^22.20.8"
   }
 }

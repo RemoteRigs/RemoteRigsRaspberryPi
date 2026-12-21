@@ -52,6 +52,9 @@ function NowMs(): number {
  * One capture per camera, shared by all viewers. The processes only run while there are subscribers.
  */
 export default class CaptureSource extends EventEmitter {
+    // the captures that run now: a camera can only be opened once, so a snapshot of a camera in use comes from here
+    private static readonly active: Set<CaptureSource> = new Set();
+
     private videoProcess: ChildProcess | null = null;
     private audioProcess: ChildProcess | null = null;
     private audioSocket: dgram.Socket | null = null;
@@ -103,6 +106,49 @@ export default class CaptureSource extends EventEmitter {
         return this.settings.audioPath != "";
     }
 
+    /**
+     * The next keyframe (H264, with SPS/PPS) of the capture that has this camera open.
+     * null when no capture is delivering frames of this camera.
+     */
+    public static NextKeyframe(device: string, timeoutMs: number): Promise<Buffer | null> {
+        const capture = [...CaptureSource.active].find(c => c.IsDelivering(device));
+
+        if (capture == null) {
+            return Promise.resolve(null);
+        }
+
+        return new Promise((resolve) => {
+            const finish = (data: Buffer | null) => {
+                clearTimeout(timer);
+                capture.off("video", onVideo);
+                resolve(data);
+            };
+
+            const onVideo = (frame: VideoFrame) => {
+                if (frame.keyframe) {
+                    finish(frame.data);
+                }
+            };
+
+            const timer = setTimeout(() => finish(null), timeoutMs);
+            capture.on("video", onVideo);
+        });
+    }
+
+    private IsDelivering(device: string): boolean {
+        if (this.videoProcess == null || this.framesEmitted == 0 || this.resolvedVideoDevice == null) {
+            return false;
+        }
+
+        try {
+            // the stream can use the /dev/v4l/by-id link of the camera
+            return fs.realpathSync(this.resolvedVideoDevice) == fs.realpathSync(device);
+        }
+        catch {
+            return false;
+        }
+    }
+
     public Subscribe(): void {
         this.subscribers++;
 
@@ -144,6 +190,7 @@ export default class CaptureSource extends EventEmitter {
 
     private StartCapture(): void {
         this.running = true;
+        CaptureSource.active.add(this);
         this.StartVideo();
 
         if (this.HasAudio) {
@@ -153,6 +200,7 @@ export default class CaptureSource extends EventEmitter {
 
     private StopCapture(): void {
         this.running = false;
+        CaptureSource.active.delete(this);
 
         for (const timer of this.restartTimers) {
             clearTimeout(timer);
@@ -279,6 +327,7 @@ export default class CaptureSource extends EventEmitter {
         const args = this.BuildVideoArgs();
         const startedAt = Date.now();
         let stderrCount = 0;
+        let deviceBusy = false;
 
         this.log("starting video: ffmpeg " + args.join(" "));
 
@@ -292,6 +341,7 @@ export default class CaptureSource extends EventEmitter {
 
         proc.stderr!.on("data", (data: Buffer) => {
             stderrCount++;
+            deviceBusy = deviceBusy || data.toString().includes("Device or resource busy");
 
             if (stderrCount <= this.MAX_STDERR_LOGS) {
                 this.log("ffmpeg video: " + data.toString().trim());
@@ -335,7 +385,8 @@ export default class CaptureSource extends EventEmitter {
             this.log(`ffmpeg video exited (code ${code}, signal ${signal}) after ${this.framesEmitted} frames`);
 
             // the camera does not do mjpeg (or sends something else as mjpeg): try again with its default format
-            if (this.settings.inputFormat == "" && !this.useDefaultInputFormat && this.framesEmitted == 0 && Date.now() - startedAt < this.FIRST_FRAME_TIMEOUT_MS + 5000) {
+            // (a camera that is busy, e.g. with a snapshot, says nothing about the format)
+            if (!deviceBusy && this.settings.inputFormat == "" && !this.useDefaultInputFormat && this.framesEmitted == 0 && Date.now() - startedAt < this.FIRST_FRAME_TIMEOUT_MS + 5000) {
                 this.log("no frames with input format mjpeg, falling back to the camera default format");
                 this.useDefaultInputFormat = true;
             }

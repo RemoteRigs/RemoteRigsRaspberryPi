@@ -3,6 +3,7 @@ import Server from './../server.js';
 import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
+import UsbCameras from './usb-cameras.js';
 import { LogSettingType, CommandType, StatusType } from '../models/models.js';
 export default class SignalR {
     static { this.hubConnection = null; }
@@ -31,6 +32,13 @@ export default class SignalR {
                 Debug.LogAlways(SignalR.GetName(), "no rig to process keyevent", true);
             }
         });
+        SignalR.hubConnection.on("operator-changed", (operatorChangedModel) => {
+            // no rig (yet): nothing to do, its components start in their initial state
+            if (Server.rig != null) {
+                Debug.LogAlways(SignalR.GetName(), "operator changed, " + (operatorChangedModel.hasOperator ? "new operator" : "no operator"), true);
+                Server.rig.OperatorChanged(operatorChangedModel);
+            }
+        });
         SignalR.hubConnection.on("web-rtc-message", async (webRTCMessage) => {
             if (Server.rig != null) {
                 if (Server.rig.rig.id !== webRTCMessage.rigId) {
@@ -55,8 +63,24 @@ export default class SignalR {
                     break;
             }
         });
+        // request from the server (rig model editor, DIY): which USB cameras are connected and what they support.
+        // The returned value is the answer (SignalR client result); the server waits for it.
+        SignalR.hubConnection.on("get-usb-cameras", async () => {
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming get-usb-cameras");
+            const result = await UsbCameras.List();
+            Debug.LogAlways(SignalR.GetName(), "get-usb-cameras: " + (result.error != "" ? "error: " + result.error : result.cameras.length + " camera(s): " + result.cameras.map(c => `[${c.index}] ${c.device} '${c.name}'`).join(" | ")), true);
+            return result;
+        });
+        // request from the server (same dialog): one picture of a camera, to check whether it works
+        SignalR.hubConnection.on("get-usb-camera-snapshot", async (device) => {
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming get-usb-camera-snapshot " + device);
+            const result = await UsbCameras.Snapshot(device);
+            Debug.LogAlways(SignalR.GetName(), "get-usb-camera-snapshot " + device + ": " + (result.error != "" ? "error: " + result.error : "ok"), true);
+            return result;
+        });
         SignalR.hubConnection.onreconnecting((error) => {
             Debug.LogAlways(SignalR.GetName(), "hub connection lost, attempting to reconnect..." + (error ? (" reason: " + error) : ""), true);
+            SignalR.OperatorLost();
         });
         SignalR.hubConnection.onreconnected(() => {
             Debug.LogAlways(SignalR.GetName(), "hub connection reconnected, re-signing in...", true);
@@ -64,6 +88,7 @@ export default class SignalR {
         });
         SignalR.hubConnection.onclose((error) => {
             Debug.LogAlways(SignalR.GetName(), "hub connection closed" + (error ? (": " + error) : ""), true);
+            SignalR.OperatorLost();
             // a new connection signs in itself (StartConnection)
             SignalR.CancelSignInRetry();
             SignalR.ScheduleReconnect();
@@ -78,6 +103,13 @@ export default class SignalR {
             Debug.LogAlways(SignalR.GetName(), "failed to establish hub connection: " + err, false);
             SignalR.ScheduleReconnect();
         });
+    }
+    /// Without a connection nobody can operate the rig: the components get the same event as when the operator stops.
+    /// Can be sent twice for one lost connection (reconnecting, then closed).
+    static OperatorLost() {
+        if (Server.rig != null) {
+            Server.rig.OperatorChanged({ hasOperator: false });
+        }
     }
     static ScheduleReconnect() {
         if (SignalR.intentionalStop) {
@@ -155,6 +187,10 @@ export default class SignalR {
                     Debug.LogAlways(SignalR.GetName(), "sign in to server successful", true);
                     Debug.LogAlways(SignalR.GetName(), "rig #" + rigClientViewModel.id + " '" + rigClientViewModel.name + "'", true);
                     Debug.LogAlways(SignalR.GetName(), "rig model #" + rigClientViewModel.rigModelViewModel.id + " '" + rigClientViewModel.rigModelViewModel.name + "'", true);
+                    // stop the old rig first, otherwise its timers keep running and can keep controlling the pins
+                    if (Server.rig != null) {
+                        Server.rig.Shutdown();
+                    }
                     Server.rig = new Rig(rigClientViewModel);
                     Server.rig.CreateComponents();
                     Server.rig.Init();
