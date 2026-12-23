@@ -252,10 +252,16 @@ export default class CaptureSource extends EventEmitter {
         const s = this.settings;
         const inputFormat = s.inputFormat != "" ? s.inputFormat : (this.useDefaultInputFormat ? "" : "mjpeg");
 
-        const args = [
-            "-hide_banner", "-loglevel", "warning", "-nostdin",
-            "-fflags", "nobuffer", "-flags", "low_delay",
-        ];
+        const args = ["-hide_banner", "-loglevel", "warning", "-nostdin"];
+
+        // not for a camera that is decoded here (mjpeg): the first frame can still have the previous resolution of the
+        // camera. nobuffer throws that frame away after ffmpeg took the size from it, the mjpeg decoder then takes the
+        // smaller frames for half pictures (interlaced) and doubles the height: 1280x1440 instead of 1280x720
+        if (s.devicePath.startsWith("lavfi:") || inputFormat == "h264") {
+            args.push("-fflags", "nobuffer");
+        }
+
+        args.push("-flags", "low_delay");
 
         if (s.devicePath.startsWith("lavfi:")) {
             // test source without a camera, e.g. devicepath = "lavfi:testsrc2"
@@ -288,6 +294,12 @@ export default class CaptureSource extends EventEmitter {
             args.push("-c:v", "copy");
         }
         else {
+            if (s.width > 0 && s.height > 0) {
+                // always encode in the configured size: ffmpeg otherwise uses the size of the first frame (see above)
+                // or whatever the camera made of it; black bars when the aspect ratio differs
+                args.push("-vf", `scale=${s.width}:${s.height}:force_original_aspect_ratio=decrease,pad=${s.width}:${s.height}:-1:-1`);
+            }
+
             args.push(
                 "-c:v", s.encoder,
                 "-pix_fmt", "yuv420p",
