@@ -1,8 +1,8 @@
 import Debug from '../../common/debug.js';
 import Status from './status.js';
 export default class StatusState extends Status {
-    constructor(status, rig_id, component_id) {
-        super(status, rig_id, component_id);
+    constructor(status, rig_id, component_id, component_name) {
+        super(status, rig_id, component_id, component_name);
     }
     SelectState(value) {
         for (var i = 0; i < this.status.states.length; i++) {
@@ -22,6 +22,13 @@ export default class StatusState extends Status {
             }
         }
         return "";
+    }
+    GetLogMessage() {
+        return super.GetLogMessage() + " - states: " + this.status.states.map(s => "#" + s.id + " '" + s.name + "'").join(", ");
+    }
+    DescribeValue(value) {
+        var state = this.status.states.find(s => s.id == value);
+        return state != undefined ? "'" + state.name + "' (#" + value + ")" : "unknown state #" + value;
     }
 }
 //# sourceMappingURL=status-state.js.map

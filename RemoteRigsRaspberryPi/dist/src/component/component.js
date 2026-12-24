@@ -33,7 +33,7 @@ export default class Component {
                 this.child[child.GetStorageName()] = child;
             }
             catch (ex) {
-                this.Error("FAILED TO CREATE CHILD COMPONENT: " + ex);
+                this.Error("FAILED TO CREATE CHILD COMPONENT #" + this.component.children[i].id + " '" + this.component.children[i].name + "': " + ex);
             }
         }
         for (var i = 0; i < this.component.properties.length; i++) {
@@ -51,15 +51,15 @@ export default class Component {
         for (var i = 0; i < this.component.status.length; i++) {
             switch (this.component.status[i].type) {
                 case StatusType.RigComponentStates:
-                    this.status[this.component.status[i].name.toLowerCase()] = new StatusState(this.component.status[i], rig.rig.id, this.component.id);
+                    this.status[this.component.status[i].name.toLowerCase()] = new StatusState(this.component.status[i], rig.rig.id, this.component.id, this.GetName());
                     break;
                 case StatusType.RigComponentNumber:
-                    this.status[this.component.status[i].name.toLowerCase()] = new StatusNumber(this.component.status[i], rig.rig.id, this.component.id);
+                    this.status[this.component.status[i].name.toLowerCase()] = new StatusNumber(this.component.status[i], rig.rig.id, this.component.id, this.GetName());
                     break;
                 default:
                     Debug.Error(this.GetName(), "UNKNOWN STATUS TYPE: '" + this.component.status[i].type + "'");
             }
-            this.Log("status: '" + this.component.status[i].name.toLowerCase() + "'");
+            this.Log(this.status[this.component.status[i].name.toLowerCase()]?.GetLogMessage() ?? "status: '" + this.component.status[i].name.toLowerCase() + "' (not created)");
         }
         this.LoadStoredStatuses();
         for (var i = 0; i < this.component.codeBlocks.length; i++) {
@@ -92,7 +92,7 @@ export default class Component {
                             break;
                     }
                     this[this.component.codeBlocks[i].name] = this.WrapCodeBlock(this.component.codeBlocks[i], this[this.component.codeBlocks[i].name]);
-                    this.Log("codeblock: '" + this.component.codeBlocks[i].name.toLowerCase() + "'");
+                    this.Log("codeblock: #" + this.component.codeBlocks[i].id + " '" + this.component.codeBlocks[i].name + "(" + this.component.codeBlocks[i].parameters.map(p => p.name).join(", ") + ")'");
                 }
                 catch (ex) {
                     if (ex instanceof Error) {
@@ -170,7 +170,7 @@ export default class Component {
         }
     }
     ProcessKeyEvent(event) {
-        Debug.Log(LogSettingType.KeyEvents, undefined, this.GetName(), "ProcessKeyEvent: componentInputId=" + event.componentInputId + " type=" + event.type + " timestamp: " + event.timeStamp);
+        Debug.Log(LogSettingType.KeyEvents, undefined, this.GetName(), "ProcessKeyEvent: componentInputId=" + event.componentInputId + " type=" + event.type + " timestamp: " + event.timeStamp + this.GetEventInputText(event));
         for (const key in this.child) {
             this.child[key].ProcessKeyEvent(event);
         }
@@ -192,6 +192,15 @@ export default class Component {
                 }
             }
         }
+    }
+    /// For the log: the name of the input, when the input of the event belongs to this component.
+    GetEventInputText(event) {
+        for (const key in this.input) {
+            if (this.input[key].componentInputId == event.componentInputId) {
+                return " input: '" + key + "'";
+            }
+        }
+        return "";
     }
     OperatorChanged(event) {
         for (const key in this.child) {
@@ -218,12 +227,12 @@ export default class Component {
     }
     PutWebRTCMessage(message) {
         if (this.component.id == message.componentId) {
-            this.Log("PutWebRTCMessage userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId);
+            this.Log("PutWebRTCMessage '" + message.messageType + "' session: " + message.sessionId + " userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId);
             if (this.streamer != null) {
                 this.streamer.PutWebRTCMessage(message);
             }
             else {
-                this.Error("No streamer to put WebRTC message to.");
+                this.Error("No streamer to put WebRTC message '" + message.messageType + "' to (session: " + message.sessionId + ").");
             }
         }
         else {

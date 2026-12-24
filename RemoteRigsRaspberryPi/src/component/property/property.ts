@@ -19,7 +19,7 @@ export default class Property {
     }
 
     public GetLogMessage(): string {
-        return this.GetName() + " - type: '" + this.GetType() + "' - value: '" + this.property.componentPropertyValue + "'";
+        return this.GetName() + " - type: '" + this.GetType() + "' - value: '" + this.value + "'" + (this.property.componentPropertyValue != undefined ? "" : " (default)");
     }
 
     private GetType(): string {

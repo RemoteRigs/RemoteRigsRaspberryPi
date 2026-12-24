@@ -1,5 +1,5 @@
 import SignalR from '../../common/signalr.js';
-import { ComponentStatusViewModel, StatusModel, RigComponentStatusModel } from '../../models/models.js';
+import { ComponentStatusViewModel, StatusModel, StatusType, RigComponentStatusModel } from '../../models/models.js';
 
 
 export default class Status {
@@ -7,11 +7,13 @@ export default class Status {
 
     protected rig_id: number;
     protected component_id: number;
+    protected component_name: string;
     protected status: ComponentStatusViewModel;
 
-    constructor(status: ComponentStatusViewModel, rig_id: number, component_id: number) {
+    constructor(status: ComponentStatusViewModel, rig_id: number, component_id: number, component_name: string) {
         this.rig_id = rig_id;
         this.component_id = component_id;
+        this.component_name = component_name;
         this.status = status;
     }
 
@@ -49,7 +51,16 @@ export default class Status {
     }
 
     public GetName(): string {
-        return "status #" + this.status.id + " name: '" + this.status.name + "' component #" + this.component_id;
+        return "status #" + this.status.id + " name: '" + this.status.name + "' component " + this.component_name;
+    }
+
+    public GetLogMessage(): string {
+        return "status #" + this.status.id + " '" + this.status.name + "' - type: '" + StatusType[this.status.type] + "' - stored on server: " + this.IsStored();
+    }
+
+    /** Readable text of a value for the log. */
+    protected DescribeValue(value: number): string {
+        return String(value);
     }
 
     private SendUpdateStatus(value: number): void {
@@ -67,7 +78,7 @@ export default class Status {
 
             tUpdateStatusModel.value = tRigComponentStatusModel;
 
-            SignalR.UpdateStatus(tUpdateStatusModel);
+            SignalR.UpdateStatus(tUpdateStatusModel, "component " + this.component_name + " - status #" + this.status.id + " '" + this.status.name + "' = " + this.DescribeValue(value));
         }
     }
 }

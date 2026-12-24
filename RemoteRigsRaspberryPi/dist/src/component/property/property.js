@@ -10,7 +10,7 @@ export default class Property {
         }
     }
     GetLogMessage() {
-        return this.GetName() + " - type: '" + this.GetType() + "' - value: '" + this.property.componentPropertyValue + "'";
+        return this.GetName() + " - type: '" + this.GetType() + "' - value: '" + this.value + "'" + (this.property.componentPropertyValue != undefined ? "" : " (default)");
     }
     GetType() {
         switch (this.property.componentDefinitionPropertyType) {

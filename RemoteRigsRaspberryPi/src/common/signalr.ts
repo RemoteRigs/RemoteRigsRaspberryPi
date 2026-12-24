@@ -4,7 +4,7 @@ import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
 import UsbCameras, { UsbCameraSnapshotResult, UsbCamerasResult } from './usb-cameras.js';
-import { KeyEventClientModel, LogSettingType, OperatorChangedModel, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType } from '../models/models.js';
+import { KeyEventClientModel, LogSettingType, OperatorChangedModel, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType, WebRTCConnectionType } from '../models/models.js';
 
 export default class SignalR {
     private static hubConnection: signalR.HubConnection | null = null;
@@ -55,7 +55,7 @@ export default class SignalR {
                     Debug.Error(SignalR.GetName(), "incoming web-rtc-message error Server.rig.rig.id (" + Server.rig.rig.id + ") !== message.rigId (" + webRTCMessage.rigId + ")");
                 }
 
-                Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming web-rtc-message rigId:" + webRTCMessage.rigId + " componentId:" + webRTCMessage.componentId + " userId: " + webRTCMessage.userId + " rigOwnerUserId: " + webRTCMessage.rigOwnerUserId);
+                Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming web-rtc-message " + SignalR.DescribeWebRTCMessage(webRTCMessage));
                 Server.rig.PutWebRTCMessage(webRTCMessage);
             }
             else {
@@ -64,7 +64,7 @@ export default class SignalR {
         });
 
         SignalR.hubConnection.on("send-command", async (commandMessage: CommandMessage) => {
-            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming message: " + JSON.stringify(commandMessage));
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming send-command " + (CommandType[commandMessage.type] ?? "unknown command") + ": " + JSON.stringify(commandMessage));
 
             switch (commandMessage.type) {
                 case CommandType.RigReloadRigModel:
@@ -248,7 +248,7 @@ export default class SignalR {
                     }
                 })
                 .catch((err) => {
-                    Debug.Error(SignalR.GetName(), err);
+                    Debug.Error(SignalR.GetName(), "sign in error: " + err);
                 });
         }
         else {
@@ -256,43 +256,65 @@ export default class SignalR {
         }
     }
 
-    public static UpdateStatus(pStatusModel: StatusModel): Promise<void> {
+    /// Text for the log: which status and what is in it. The content of a log message itself is left out.
+    private static DescribeStatus(pStatusModel: StatusModel, description?: string): string {
+        var text = (StatusType[pStatusModel.type] ?? "unknown status type") + " (type " + pStatusModel.type + ")";
+
+        if (pStatusModel.type != StatusType.RigLog) {
+            text += ": " + (description ?? JSON.stringify(pStatusModel.value));
+        }
+
+        return text;
+    }
+
+    /// Text for the log. Only the size of the content: it can contain TURN credentials.
+    private static DescribeWebRTCMessage(message: WebRTCMessage): string {
+        return "'" + message.messageType + "' (" + (WebRTCConnectionType[message.webRTCConnectionType] ?? message.webRTCConnectionType) + ", " + (message.message?.length ?? 0) + " chars)" +
+            " session: " + message.sessionId + " rigId: " + message.rigId + " componentId: " + message.componentId + " userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId;
+    }
+
+    /// description: readable text of the value for the log (default: the value as JSON)
+    public static UpdateStatus(pStatusModel: StatusModel, description?: string): Promise<void> {
+        const text = "outgoing UpdateStatus " + SignalR.DescribeStatus(pStatusModel, description);
+
         if (SignalR.hubConnection != null && SignalR.IsConnected()) {
             if (pStatusModel.type != StatusType.RigLog) {
-                Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
+                Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), text);
             }
 
             return SignalR.hubConnection.invoke('UpdateStatus', pStatusModel)
                 .then(() => {
                     if (pStatusModel.type != StatusType.RigLog) {
-                        Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing UpdateStatus type: " + pStatusModel.type);
+                        Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), text + " - success");
                     }
                 })
                 .catch((err) => {
-                    Debug.Error(SignalR.GetName(), "outgoing UpdateStatus error: " + err);
+                    Debug.Error(SignalR.GetName(), text + " - error: " + err);
                 });
         }
         else {
-            Debug.LogAlways(SignalR.GetName(), "outgoing UpdateStatus: no hub connection", false);
+            Debug.LogAlways(SignalR.GetName(), text + " - no hub connection", false);
 
             return Promise.resolve();
         }
     }
 
     public static SendWebRTCMessage(message: WebRTCMessage): void {
+        const text = "outgoing SendWebRTCMessage " + SignalR.DescribeWebRTCMessage(message);
+
         if (SignalR.hubConnection != null && SignalR.IsConnected()) {
-            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing SendWebRTCMessage rigId: " + message.rigId + " componentId:" + message.componentId + " userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId);
+            Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), text);
 
             SignalR.hubConnection.invoke("SendWebRTCMessage", message)
                 .then(() => {
-                    Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing SendWebRTCMessage success rigId: " + message.rigId + " componentId:" + message.componentId + " userId: " + message.userId + " rigOwnerUserId: " + message.rigOwnerUserId);
+                    Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), text + " - success");
                 })
                 .catch((err) => {
-                    Debug.Error(SignalR.GetName(), "outgoing SendWebRTCMessage error: " + err);
+                    Debug.Error(SignalR.GetName(), text + " - error: " + err);
                 });
         }
         else {
-            Debug.LogAlways(SignalR.GetName(), "SendWebRTCMessage: no hub connection", false);
+            Debug.LogAlways(SignalR.GetName(), text + " - no hub connection", false);
         }
     }
 
@@ -302,14 +324,14 @@ export default class SignalR {
 
             SignalR.hubConnection.invoke("AddHighScorePoints", message)
                 .then(() => {
-                    Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing AddHighScorePoints success: " + JSON.stringify(message));
+                    Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "outgoing AddHighScorePoints: " + JSON.stringify(message) + " - success");
                 })
                 .catch((err) => {
-                    Debug.Error(SignalR.GetName(), "outgoing AddHighScorePoints error: " + err);
+                    Debug.Error(SignalR.GetName(), "outgoing AddHighScorePoints: " + JSON.stringify(message) + " - error: " + err);
                 });
         }
         else {
-            Debug.LogAlways(SignalR.GetName(), "outgoing AddHighScorePoints: no hub connection", false);
+            Debug.LogAlways(SignalR.GetName(), "outgoing AddHighScorePoints: " + JSON.stringify(message) + " - no hub connection", false);
         }
     }
 }

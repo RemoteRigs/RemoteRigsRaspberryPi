@@ -1,7 +1,7 @@
 import Component from './component/component.js';
 import Debug from './common/debug.js';
 import SignalR from './common/signalr.js';
-import { StatusModel, StatusType, RigModelLoadedModel } from './models/models.js';
+import { StatusModel, StatusType, RigModelLoadedModel, LogSettingType } from './models/models.js';
 export default class Rig {
     constructor(rigModel) {
         this.rig = rigModel;
@@ -10,6 +10,9 @@ export default class Rig {
             var text = "logSettingType: " + Debug.GetStringValue(this.rig.logSettings[i].logSettingType);
             if (this.rig.logSettings[i].parameter1 != undefined) {
                 text += " / parameter1: " + this.rig.logSettings[i].parameter1;
+                if (this.rig.logSettings[i].logSettingType == LogSettingType.Component) {
+                    text += " (component '" + (this.FindComponentName(this.rig.rigModelViewModel.components, this.rig.logSettings[i].parameter1) ?? "not in this rig model") + "')";
+                }
             }
             Debug.LogAlways("#" + this.rig.logSettings[i].id + " log setting", text, true);
         }
@@ -22,7 +25,7 @@ export default class Rig {
                 this.components.push(new Component(this, this.rig.rigModelViewModel.components[i], this.rig.clientRTCConfigurationViewModel, null));
             }
             catch (ex) {
-                Debug.Error(this.GetName(), "FAILED TO CREATE CHILD COMPONENT: " + ex);
+                Debug.Error(this.GetName(), "FAILED TO CREATE COMPONENT #" + this.rig.rigModelViewModel.components[i].id + " '" + this.rig.rigModelViewModel.components[i].name + "': " + ex);
             }
         }
         Debug.LogAlways(this.GetName(), "rig components created", true);
@@ -65,6 +68,15 @@ export default class Rig {
         for (var i = 0; i < this.components.length; i++) {
             this.components[i].PutWebRTCMessage(message);
         }
+    }
+    FindComponentName(components, id) {
+        for (const component of components) {
+            const name = component.id == id ? component.name : this.FindComponentName(component.children, id);
+            if (name != undefined) {
+                return name;
+            }
+        }
+        return undefined;
     }
     GetName() {
         return "#" + this.rig.id + " " + this.rig.name;
