@@ -77,14 +77,15 @@ export default class SignalR {
             }
         });
 
-        // request from the server (rig model editor, DIY): which USB cameras are connected and what they support.
+        // request from the server (rig model editor, DIY): which USB cameras (and microphones) are connected and what they support.
         // The returned value is the answer (SignalR client result); the server waits for it.
         SignalR.hubConnection.on("get-usb-cameras", async (): Promise<UsbCamerasResult> => {
             Debug.Log(LogSettingType.SignalR, undefined, SignalR.GetName(), "incoming get-usb-cameras");
 
             const result = await UsbCameras.List();
 
-            Debug.LogAlways(SignalR.GetName(), "get-usb-cameras: " + (result.error != "" ? "error: " + result.error : result.cameras.length + " camera(s): " + result.cameras.map(c => `[${c.index}] ${c.device} '${c.name}'`).join(" | ")), true);
+            Debug.LogAlways(SignalR.GetName(), "get-usb-cameras: " + (result.error != "" ? "error: " + result.error : result.cameras.length + " camera(s): " + result.cameras.map(c => `[${c.index}] ${c.device} '${c.name}'`).join(" | "))
+                + "; " + (result.microphoneError != "" ? "microphone error: " + result.microphoneError : result.microphones.length + " microphone(s): " + result.microphones.map(m => `[${m.index}] ${m.device} '${m.name}'`).join(" | ")), true);
 
             return result;
         });

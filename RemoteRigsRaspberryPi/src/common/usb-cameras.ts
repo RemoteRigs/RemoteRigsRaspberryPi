@@ -27,10 +27,21 @@ export interface UsbCamera {
     formats: UsbCameraFormat[];
 }
 
+/** A microphone (capture device) on the rig, in the same order (index) as the 'audiopath' number of the camera component uses. */
+export interface Microphone {
+    index: number;               // audiopath "0", "1", ...
+    device: string;              // plughw:CARD=C920,DEV=0 (can be used as audiopath as well)
+    name: string;                // the card name, e.g. "HD Pro Webcam C920"
+    description: string;         // the device name, e.g. "USB Audio"
+    cameraIndex: number | null;  // the camera this microphone is built into, null for a separate microphone
+}
+
 /** The answer to the server's 'get-usb-cameras' request. */
 export interface UsbCamerasResult {
     cameras: UsbCamera[];
     error: string;               // "" when the cameras could be listed
+    microphones: Microphone[];
+    microphoneError: string;     // "" when the microphones could be listed
 }
 
 /** The answer to the server's 'get-usb-camera-snapshot' request. */
@@ -57,18 +68,26 @@ const SNAPSHOT_SKIP_FRAMES = 10;
 // the server closes the connection of a rig that sends more than 512 KB in one message (base64 adds a third)
 const SNAPSHOT_MAX_BYTES = 360 * 1024;
 const MAX_CAMERAS = 8;
+const MAX_MICROPHONES = 8;
 
 // the Pi's own codec / ISP devices are no cameras
 const IsPiInternal = (text: string) => /^(bcm2835|rpi-|pispbe|rp1-)/.test(text);
 
 /**
- * Lists the USB cameras of the rig with their formats and resolutions, for the rig model editor (DIY).
+ * Lists the USB cameras of the rig with their formats and resolutions, and its microphones, for the rig model editor (DIY).
  * Asynchronous (no spawnSync): a camera stream of this rig keeps running while this runs.
  * Listing formats works while a camera is streaming, so a camera that is in use is listed as well.
  */
 export default class UsbCameras {
 
     public static async List(): Promise<UsbCamerasResult> {
+        const cameras = await UsbCameras.ListCameras();
+        const microphones = await UsbCameras.ListMicrophones(cameras.cameras);
+
+        return { ...cameras, ...microphones };
+    }
+
+    private static async ListCameras(): Promise<{ cameras: UsbCamera[], error: string }> {
         try {
             const byId = UsbCameras.ReadByIdLinks();
             const devices = await UsbCameras.ListVideoCaptureDevices();
@@ -257,6 +276,59 @@ export default class UsbCameras {
         }
 
         return map;
+    }
+
+    // ---------------------------------------------------------------- microphones
+
+    /**
+     * arecord -l (also lists a microphone that is in use by a stream):
+     *   card 1: C920 [HD Pro Webcam C920], device 0: USB Audio [USB Audio]
+     * Same selection as CaptureSource.ListAudioCaptureDevices, so 'index' matches the audiopath number.
+     */
+    private static async ListMicrophones(cameras: UsbCamera[]): Promise<{ microphones: Microphone[], microphoneError: string }> {
+        try {
+            const result = await UsbCameras.Run("arecord", ["-l"]);
+
+            if (result.missing) {
+                return { microphones: [], microphoneError: "arecord (package alsa-utils) is not installed on the rig." };
+            }
+
+            const microphones: Microphone[] = [];
+
+            for (const line of result.stdout.split("\n")) {
+                const match = /^card (\d+): (\S+) \[([^\]]*)\], device (\d+)(?:: ([^[]*))?/.exec(line);
+
+                if (match && microphones.length < MAX_MICROPHONES) {
+                    const usbDevice = UsbCameras.ReadUsbDevice(`/sys/class/sound/card${match[1]}/device`);
+                    const camera = usbDevice == "" ? undefined : cameras.find(c =>
+                        UsbCameras.ReadUsbDevice(`/sys/class/video4linux/${c.device.substring("/dev/".length)}/device`) == usbDevice);
+
+                    microphones.push({
+                        index: microphones.length,
+                        device: `plughw:CARD=${match[2]},DEV=${match[4]}`,
+                        name: match[3].trim(),
+                        description: (match[5] ?? "").trim(),
+                        cameraIndex: camera?.index ?? null,
+                    });
+                }
+            }
+
+            return { microphones: microphones, microphoneError: "" };
+        }
+        catch (ex) {
+            return { microphones: [], microphoneError: "" + ex };
+        }
+    }
+
+    // the video and the audio of a webcam are two interfaces (1-1.2:1.0 and 1-1.2:1.2) of one USB device (1-1.2);
+    // returns the path of that device, "" when it is not a USB device
+    private static ReadUsbDevice(path: string): string {
+        try {
+            return /^(.*\/\d+-[\d.]+)\/\d+-[\d.]+:[\d.]+$/.exec(fs.realpathSync(path))?.[1] ?? "";
+        }
+        catch {
+            return "";
+        }
     }
 
     // ---------------------------------------------------------------- formats
