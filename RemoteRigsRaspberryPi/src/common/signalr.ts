@@ -3,6 +3,7 @@ import Server from './../server.js';
 import Debug from './debug.js';
 import Rig from '../rig.js';
 import { exec } from "child_process";
+import SoftwareUpdate from './software-update.js';
 import UsbCameras, { UsbCameraSnapshotResult, UsbCamerasResult } from './usb-cameras.js';
 import { KeyEventClientModel, LogSettingType, OperatorChangedModel, RigClientViewModel, WebRTCMessage, HighScoreModel, CommandMessage, CommandType, StatusModel, StatusType, WebRTCConnectionType } from '../models/models.js';
 
@@ -73,6 +74,10 @@ export default class SignalR {
                 case CommandType.RigShutdown:
                     Debug.LogAlways("Raspberry Pi", "SHUTTING DOWN! (received command)", true);
                     exec("shutdown now");
+                    break;
+                case CommandType.RigUpdateSoftware:
+                    // reports the progress and the result in the rig log
+                    await SoftwareUpdate.Update(() => SignalR.SignIn(uniquecode));
                     break;
             }
         });
@@ -232,7 +237,7 @@ export default class SignalR {
                     else {
                         SignalR.CancelSignInRetry();
 
-                        Debug.LogAlways(SignalR.GetName(), "sign in to server successful", true);
+                        Debug.LogAlways(SignalR.GetName(), "sign in to server successful (client version " + SoftwareUpdate.GetVersion() + ")", true);
                         Debug.LogAlways(SignalR.GetName(), "rig #" + rigClientViewModel.id + " '" + rigClientViewModel.name + "'", true);
                         Debug.LogAlways(SignalR.GetName(), "rig model #" + rigClientViewModel.rigModelViewModel.id + " '" + rigClientViewModel.rigModelViewModel.name + "'", true);
 

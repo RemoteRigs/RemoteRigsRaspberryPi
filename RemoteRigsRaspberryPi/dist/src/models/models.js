@@ -195,6 +195,7 @@ export class RigModelLoadedModel {
         if (_data) {
             this.rigId = _data["rigId"];
             this.rigModelVersion = _data["rigModelVersion"];
+            this.clientVersion = _data["clientVersion"];
         }
     }
     static fromJS(data) {
@@ -207,6 +208,7 @@ export class RigModelLoadedModel {
         data = typeof data === 'object' ? data : {};
         data["rigId"] = this.rigId;
         data["rigModelVersion"] = this.rigModelVersion;
+        data["clientVersion"] = this.clientVersion;
         return data;
     }
 }
@@ -647,6 +649,7 @@ export var CommandType;
     CommandType[CommandType["RigBecomeOperator"] = 3] = "RigBecomeOperator";
     CommandType[CommandType["RigStopBeingOperator"] = 4] = "RigStopBeingOperator";
     CommandType[CommandType["RigStartWebRTCConnection"] = 5] = "RigStartWebRTCConnection";
+    CommandType[CommandType["RigUpdateSoftware"] = 11] = "RigUpdateSoftware";
     CommandType[CommandType["WorldStart"] = 101] = "WorldStart";
     CommandType[CommandType["WorldStop"] = 102] = "WorldStop";
     CommandType[CommandType["ExploreWorldJoinQueue"] = 201] = "ExploreWorldJoinQueue";

@@ -1,6 +1,7 @@
 import Component from './component/component.js';
 import Debug from './common/debug.js';
 import SignalR from './common/signalr.js';
+import SoftwareUpdate from './common/software-update.js';
 import { StatusModel, StatusType, RigModelLoadedModel, LogSettingType } from './models/models.js';
 export default class Rig {
     constructor(rigModel) {
@@ -47,6 +48,7 @@ export default class Rig {
         var tRigLoadedModel = new RigModelLoadedModel();
         tRigLoadedModel.rigId = this.rig.id;
         tRigLoadedModel.rigModelVersion = this.rig.rigModelViewModel.version;
+        tRigLoadedModel.clientVersion = SoftwareUpdate.GetVersion();
         tStatusModel.value = tRigLoadedModel;
         SignalR.UpdateStatus(tStatusModel);
         for (var i = 0; i < this.components.length; i++) {

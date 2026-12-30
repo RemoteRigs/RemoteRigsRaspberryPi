@@ -265,6 +265,7 @@ export interface IRigComponentStatusModel {
 export class RigModelLoadedModel implements IRigModelLoadedModel {
     rigId!: number;
     rigModelVersion?: number | undefined;
+    clientVersion?: string | undefined;
 
     constructor(data?: IRigModelLoadedModel) {
         if (data) {
@@ -279,6 +280,7 @@ export class RigModelLoadedModel implements IRigModelLoadedModel {
         if (_data) {
             this.rigId = _data["rigId"];
             this.rigModelVersion = _data["rigModelVersion"];
+            this.clientVersion = _data["clientVersion"];
         }
     }
 
@@ -293,6 +295,7 @@ export class RigModelLoadedModel implements IRigModelLoadedModel {
         data = typeof data === 'object' ? data : {};
         data["rigId"] = this.rigId;
         data["rigModelVersion"] = this.rigModelVersion;
+        data["clientVersion"] = this.clientVersion;
         return data;
     }
 }
@@ -300,6 +303,7 @@ export class RigModelLoadedModel implements IRigModelLoadedModel {
 export interface IRigModelLoadedModel {
     rigId: number;
     rigModelVersion?: number | undefined;
+    clientVersion?: string | undefined;
 }
 
 export class WebRTCMessage implements IWebRTCMessage {
@@ -889,6 +893,7 @@ export enum CommandType {
     RigBecomeOperator = 3,
     RigStopBeingOperator = 4,
     RigStartWebRTCConnection = 5,
+    RigUpdateSoftware = 11,
     WorldStart = 101,
     WorldStop = 102,
     ExploreWorldJoinQueue = 201,
