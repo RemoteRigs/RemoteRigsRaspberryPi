@@ -764,6 +764,7 @@ export enum ComponentType {
     General = 1,
     Camera = 2,
     CameraContainer = 3,
+    Base = 4,
 }
 
 export enum ComponentDisplay {

@@ -547,6 +547,7 @@ export var ComponentType;
     ComponentType[ComponentType["General"] = 1] = "General";
     ComponentType[ComponentType["Camera"] = 2] = "Camera";
     ComponentType[ComponentType["CameraContainer"] = 3] = "CameraContainer";
+    ComponentType[ComponentType["Base"] = 4] = "Base";
 })(ComponentType || (ComponentType = {}));
 export var ComponentDisplay;
 (function (ComponentDisplay) {
