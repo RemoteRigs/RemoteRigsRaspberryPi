@@ -1,6 +1,7 @@
 import Component from './component/component.js';
 import Debug from './common/debug.js';
 import SignalR from './common/signalr.js';
+import PinCheck from './common/pin-check.js';
 import SoftwareUpdate from './common/software-update.js';
 
 import { RigClientViewModel, KeyEventClientModel, OperatorChangedModel, WebRTCMessage, StatusModel, StatusType, RigModelLoadedModel, ComponentViewModel, LogSettingType } from './models/models.js';
@@ -34,6 +35,9 @@ export default class Rig {
 
     public CreateComponents(): void {
         Debug.LogAlways(this.GetName(), "creating components for rig (" + this.rig.rigModelViewModel.components.length + " component(s))", true);
+
+        // before the components: creating a pin changes its function
+        PinCheck.Check(this.rig.rigModelViewModel.components);
 
         for (var i = 0; i < this.rig.rigModelViewModel.components.length; i++) {
             try {
